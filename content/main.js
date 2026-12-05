@@ -72,6 +72,39 @@
     });
   }
 
+  // Signatures splitting the rendered state by what a change actually costs:
+  // the uid list decides which layers and sources exist, color and `enabled`
+  // are paint/layout properties, and `name` only ever reaches the panel.
+  function uidSig(users) {
+    return (users || [])
+      .map(function (u) {
+        return u.uid;
+      })
+      .join(",");
+  }
+
+  function paintSig(users) {
+    return (users || [])
+      .map(function (u) {
+        return u.uid + "|" + (u.color || "") + "|" + (u.enabled ? 1 : 0);
+      })
+      .join(",");
+  }
+
+  function labelSig(users) {
+    return (users || [])
+      .map(function (u) {
+        return u.uid + "|" + (u.name || "");
+      })
+      .join(",");
+  }
+
+  function hasTilesFor(tiles, users) {
+    return (users || []).every(function (u) {
+      return !!(tiles || {})[u.uid];
+    });
+  }
+
   function doRefresh() {
     if (refreshInFlight) {
       refreshQueued = true;
@@ -81,12 +114,37 @@
     return sq.storage
       .getUsers()
       .then(function (users) {
+        // A user edit can reach us twice (our own .then(refresh) plus
+        // storage.onChanged, whose same-context delivery is inconsistent across
+        // browsers). Comparing signatures makes the second arrival a no-op
+        // instead of a second full refetch + geometry rebuild.
+        const prev = lastRenderMsg;
+        if (prev && prev.uidSig === uidSig(users)) {
+          const unchanged =
+            prev.paintSig === paintSig(users) && prev.labelSig === labelSig(users);
+          if (unchanged) return;
+          if (hasTilesFor(prev.tiles, users)) {
+            // Only color, visibility or a label moved. None of these change the
+            // geometry, so skip the refetch and the rebuild; the page repaints
+            // the affected layers and refreshes the panel.
+            prev.users = users;
+            prev.paintSig = paintSig(users);
+            prev.labelSig = labelSig(users);
+            if (pageReady) sendToPage({ type: "SQ_UPDATE_USERS", users: users });
+            return;
+          }
+          // A user still has no tiles (earlier fetch failed) — fall through and
+          // retry rather than leaving them permanently invisible.
+        }
         return loadTiles(users).then(function (loaded) {
           lastRenderMsg = {
             type: "SQ_RENDER",
             users: users,
             tiles: loaded.tiles,
             ubers: loaded.ubers,
+            uidSig: uidSig(users),
+            paintSig: paintSig(users),
+            labelSig: labelSig(users),
           };
           if (pageReady) sendToPage(lastRenderMsg);
         });
@@ -108,6 +166,9 @@
   }
 
   // ---- page -> content bridge ----
+  // Handlers persist to storage and then refresh. storage.onChanged may also
+  // fire for the same write; doRefresh() dedupes by signature, so keeping both
+  // triggers is safe and works regardless of same-context event delivery.
   window.addEventListener("message", function (e) {
     if (e.source !== window) return;
     const d = e.data;
@@ -155,6 +216,9 @@
       refresh();
     }
     if (changes[cfg.cacheBustKey]) {
+      // Drop the rendered state so doRefresh() cannot short-circuit on an
+      // unchanged signature and silently reuse the tiles we just discarded.
+      lastRenderMsg = null;
       sq.cache.clearAll().then(refresh);
     }
   });

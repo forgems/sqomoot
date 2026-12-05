@@ -187,6 +187,11 @@
       lastRender = { users: d.users, tiles: d.tiles, ubers: d.ubers };
       if (map && isLiveMap(map) && sqp.render)
         sqp.render(map, d.users, d.tiles, d.ubers);
+    } else if (d.type === "SQ_UPDATE_USERS") {
+      // Color/visibility/label edit: keep the cached render in sync and repaint
+      // the affected layers without rebuilding any geometry.
+      if (lastRender) lastRender.users = d.users;
+      if (map && isLiveMap(map) && sqp.updateUsers) sqp.updateUsers(map, d.users);
     }
   });
 

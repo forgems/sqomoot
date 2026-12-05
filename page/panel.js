@@ -344,6 +344,10 @@
       users = d.users || [];
       ubers = d.ubers || {};
       renderPanel();
+    } else if (d.type === "SQ_UPDATE_USERS") {
+      // Color/visibility/label edit from the content script (e.g. popup edit).
+      users = d.users || [];
+      renderPanel();
     } else if (d.type === "SQ_STATUS") {
       statusText = d.message || "";
       renderPanel();
