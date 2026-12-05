@@ -234,5 +234,32 @@
     }
   }
 
+  // Fast path for edits that do not change geometry: re-apply each user's
+  // colors and visibility, leaving sources and layers untouched. Mirrors the
+  // paint properties render() applies; the constant opacities and line widths
+  // need no re-applying.
+  function updateUsers(map, users) {
+    if (!map) return;
+    for (const u of users || []) {
+      const vis = u.enabled ? "visible" : "none";
+      const l14 = "sq-" + u.uid + "-14";
+      const l17 = "sq-" + u.uid + "-17";
+      const lUber = "sq-" + u.uid + "-uber";
+      if (map.getLayer(l14)) {
+        map.setPaintProperty(l14, "fill-color", lighten(u.color, 0.4));
+        map.setLayoutProperty(l14, "visibility", vis);
+      }
+      if (map.getLayer(l17)) {
+        map.setPaintProperty(l17, "fill-color", u.color);
+        map.setLayoutProperty(l17, "visibility", vis);
+      }
+      if (map.getLayer(lUber)) {
+        map.setPaintProperty(lUber, "line-color", u.color);
+        map.setLayoutProperty(lUber, "visibility", vis);
+      }
+    }
+  }
+
   sqp.render = render;
+  sqp.updateUsers = updateUsers;
 })();
